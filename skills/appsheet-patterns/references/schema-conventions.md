@@ -107,6 +107,37 @@ Add to tables where edits matter:
 Set them in actions, not only as initial values, so every state change is
 auditable.
 
+## Deleting a column safely
+
+Removing a column from `DataSchemas` is not a local edit: expressions elsewhere
+can still name it, and the provider schema still contains it.
+
+Before deleting, search the **whole** appdef for the column name (not just
+`AppFormula`):
+
+- `TypeAuxData`: `Valid_If`, `Show_If`, `Editable_If`, `Required_If`,
+  `Reset_If`, `Suggested_Values`, `EnumValues`;
+- column: `AppFormula`, `Formula`, `DefaultExpression`, `InitialValue`;
+- actions: `Condition`, `ActionSettings`, `ActionDefinition`;
+- slices: `FilterCondition`, `FilterExpression`, `FilterEvaluatable`, `Columns`;
+- views: `ColumnOrder`, `GroupBy`, `SortBy`, `ViewDefinition`.
+
+A dangling reference in `Valid_If` is fatal: the version saves but is **not
+runnable** (`ERROR_INVALID_CONSTRAINT`, severity 0). If the column is
+load-bearing (a duplicate guard, validation, or sort), move the logic to an
+inline expression or a replacement column first.
+
+Then:
+
+- **AppSheet database (`google_tables`)**: drop the column in the database
+  first. Deleting only the app schema column leaves
+  `ERROR_TABLE_SCHEMA_DOES_NOT_MATCH_PROVIDER` (severity 1) until the database
+  column is dropped or the structure is regenerated.
+- **Google Sheets (`google`)**: remove the header cell, then regenerate the
+  structure and diff.
+- Re-read the saved app and confirm `Success: true` from
+  `GET /api/template/{appId}`; the local appdef's `Runnable` flag is not proof.
+
 ## Active / soft delete
 
 Prefer an `Active` (Yes/No or Enum Yes/No) flag over deleting rows that are

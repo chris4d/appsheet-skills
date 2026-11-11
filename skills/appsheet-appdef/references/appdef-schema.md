@@ -101,6 +101,16 @@ with it (see `appsheet-patterns/references/schema-conventions.md`).
 Ref columns often also carry `IsAPartOf` in `TypeAuxData`; if true, child rows
 are treated as line items of the parent.
 
+### Deleting a column
+
+`Attributes[]` is not the only place a column is named. Before removing one,
+search the entire appdef for its name, including `Valid_If`, `Show_If`,
+`Editable_If`, `Required_If`, `AppFormula`, action conditions, slice filters and
+`Columns`, and view `ColumnOrder`/`GroupBy`/`SortBy`. A dangling `Valid_If`
+reference produces a saved but **non-runnable** version. For `google_tables`,
+drop the provider column first; see
+`appsheet-patterns/references/schema-conventions.md`.
+
 ## TableSlices
 
 | Field | Meaning |

@@ -186,7 +186,8 @@ Other Security tree items: `Require sign-in`, `Domain Authentication`, `Options`
 
 > A security filter is not a view filter, and `Show_If` is not security. If a
 > table's filter references the same table (notably `Users`), the app can become
-> non-runnable. Check `appdef.py summary` → `Runnable` after such a change.
+> non-runnable. After saving, confirm `GET /api/template` returns
+> `Success: true`; the local `Runnable` flag is not proof.
 
 ### Preview, Save, Deploy
 
@@ -317,7 +318,10 @@ allows.
 | Wrong table's column opened | Table accordion collapsed/expanded state changed | Re-read the dialog heading `<Table> : <Column>` |
 | Ref/selector stale | Snapshot regenerated | Re-locate by name; never reuse old refs |
 | Preview shows old data | Preview not reloaded after Save | Save, then reload the preview iframe |
-| App not runnable after security edit | Self-referencing security filter (often `Users`) | Remove the filter, Save, verify `Runnable: True` |
+| App not runnable after security edit | Self-referencing security filter (often `Users`) | Remove the filter, Save, confirm `GET /api/template` returns `Success: true` |
+| App not runnable after deleting a column | A `Valid_If`/`Show_If`/action/slice still names the deleted column | Search the appdef for the name, fix the reference, save again |
+| Save hangs or the client times out | Normal: a save takes 60–230 s | Do not retry; poll `GET /api/template` for the version |
+| `409` "someone has already created version X" | Duplicate or in-flight save | Re-read the version, rebase, save once |
 | View missing | Position `ref` or `Show_If` false | Check `appdef.py view <name>` |
 | Action not visible | `Position: Hide`, false only-if, or wrong table | Check `appdef.py action ...` |
 
@@ -331,10 +335,24 @@ POST https://www.appsheet.com/api/saveapp
 ```
 
 with a gzipped body `{appId, appJson: JSON.stringify(template), validate: true}`.
+`template` must be the **editor copy**
+(`window.currentApp().appTemplate`), not the `GET /api/template` payload — the
+latter can fail with `400 Unable to deserialize app.` even when gzipped. Read
+with `/api/template`; write with the editor copy.
+
 It returns `Success`, `AppErrors`, `CommitHash`, `BuildHash`, and the new app in
-`App`. This is verified and works; it is not a read-only endpoint. It is also
-version-sensitive — if the response shape changes, fall back to the editor and
-update the reference.
+`App`. It is version-sensitive — if the response shape changes, fall back to the
+editor and update the reference.
+
+Operational rules:
+
+- A save takes **60–230 s**. Fire it once and poll `GET /api/template` for the
+  version. A client timeout is not a failure; do not retry until you have
+  checked whether the version advanced.
+- A duplicate save produces a `409 "someone has already created version X"`.
+  Re-read the live version, rebase (or bump `Version`), then save once.
+- Run the save from a neutral same-origin tab, not the editor SPA: the editor
+  reloads on `BuildHash` change and aborts the in-flight request.
 
 Do not confuse this with editing a JSON file on disk — that does nothing until it
 is sent through `saveapp` (or applied in the editor). The full contract, gzip
@@ -345,8 +363,12 @@ Guardrails:
 
 - Capture `before`, apply only the planned delta, save, verify the version,
   `diff`, preview, then deploy.
-- Use `validate: true` and inspect `AppErrors`; `Success: true` is not “no
-  warnings”.
+- Use `validate: true` and inspect `AppErrors`. `Severity 0` is fatal
+  (non-runnable); `1` is a warning; `2` (including `INFO_*`) is informational.
+  The `ERROR_`/`INFO_` prefix is a hint, not the rule. `Success: true` is not
+  “no warnings”.
+- After saving, confirm `GET /api/template` returns `Success: true`. A local
+  appdef's `Runnable` flag does not prove the server compiled the saved version.
 - `saveapp` creates a version but does not populate the editor's undo stack.
   Rollback is the previous version in `Manage → Versions`, not Ctrl+Z.
 - Do not bypass the diff/role-test loop just because a script can write fast.

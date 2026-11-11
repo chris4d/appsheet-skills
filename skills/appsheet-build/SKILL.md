@@ -197,7 +197,8 @@ Also test:
 - [ ] Every new view has a position, data source, and intentional column order.
 - [ ] Every new action has an `Only if` condition and the right prominence.
 - [ ] Preview passes for each affected role.
-- [ ] App is `Runnable: True` and `Valid: True`.
+- [ ] App is `Valid: True` locally and the server reports `Success: true` from
+      `GET /api/template` (not just the local `Runnable` flag).
 - [ ] Deployed, version recorded in `appdef/INDEX.md`.
 - [ ] Gzipped after snapshot kept; temporary before deleted.
 - [ ] `docs/app-spec.md` regenerated.

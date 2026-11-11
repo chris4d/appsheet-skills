@@ -89,7 +89,8 @@ python $cli search  $appdef "ApprovalStatus"
    snapshot and validates it.
 5. `appdef.py diff before after` — only the intended delta.
 6. `appdef.py validate after` — zero structural errors; add
-   `--server-errors` when a `saveapp` response is available.
+   `--server-errors` when a `saveapp` response is available (severity 0 is
+   fatal, severity 1 is a warning).
 7. Preview as each affected role.
 8. Deploy; record the version in `appdef/INDEX.md`.
 9. Keep the gzipped after snapshot, regenerate `docs/app-spec.md`, delete the
@@ -101,9 +102,11 @@ If step 5 or 6 fails, do not deploy. Restore the previous version in
 ### Bulk edits
 
 For coordinated changes that would take dozens of clicks, `appsheet-editor`
-documents the verified `POST /api/saveapp` path (gzipped body, `validate: true`,
-`AppErrors`, version verification). It is a speed tool, not a shortcut around the
-diff/validate/preview loop.
+documents the verified `POST /api/saveapp` path: save the **editor** copy
+(`window.currentApp().appTemplate`), gzipped, with `validate: true`; fire once
+and poll the version (a save takes 60–230 s); treat severity 0 as fatal; and
+confirm `GET /api/template` returns `Success: true`. It is a speed tool, not a
+shortcut around the diff/validate/preview loop.
 
 ## Screenshot budget
 

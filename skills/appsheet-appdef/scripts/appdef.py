@@ -993,7 +993,14 @@ def cmd_validate(d: dict, args):
                 code = e.get("ErrorCode") or "SERVER"
                 msg = e.get("Description") or e.get("DetailedErrorMessage") or json.dumps(e)
                 line = f"server {code}: {msg}"
-                if code.startswith("INFO_") or e.get("Severity") in (0, 1):
+                severity = e.get("Severity")
+                # AppSheet severity: 0 = fatal, 1 = warning, 2 = info.
+                # A missing severity falls back to the code prefix.
+                if severity == 0:
+                    errors.append(line)
+                elif severity in (1, 2):
+                    warnings.append(line)
+                elif code.startswith("INFO_"):
                     warnings.append(line)
                 else:
                     errors.append(line)

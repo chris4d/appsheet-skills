@@ -72,9 +72,11 @@ Preferred, in order:
 
 1. **Existing baseline** — use `appdef/current.json` (or
    `app-definition-backup.json`), but check `LastModified` and `Version` first.
-2. **Save API template** — `GET /api/template/{appId}` in an authenticated
-   editor session returns `{Template, CommitHash, ...}`. This is the same
-   template the editor saves and avoids a UI round-trip. See
+2. **API template (read-only)** — `GET /api/template/{appId}` in an
+   authenticated editor session returns `{Template, CommitHash, ...}`. Use it
+   for inspection, diffing, and tooling. It is **not** the object `saveapp`
+   accepts reliably; for writes use the editor's
+   `window.currentApp().appTemplate`. See
    `appsheet-editor/references/saveapp.md`.
 3. **AppSheet Toolbox extension** — command palette → “save app template” /
    “download app template as JSON”. This format includes `_index`, `_path`,
@@ -206,6 +208,12 @@ intend, stop and fix it before deploying.
 - **Table security is split** between `UpdateModeExpression` (who can add/edit/
   delete) and `DataFilter` (which rows are visible). Neither is a substitute for
   the other.
+- **Deleting a column is not a one-line edit.** The name can still appear in
+  `TypeAuxData.Valid_If`/`Show_If`/`Editable_If`/`Required_If`, action
+  conditions, slice filters and `Columns`, and view
+  `ColumnOrder`/`GroupBy`/`SortBy`. A dangling `Valid_If` produces a saved but
+  **non-runnable** version. For `google_tables`, drop the provider column first.
+  See `appsheet-patterns/references/schema-conventions.md`.
 
 ## 4. What to report
 
@@ -238,9 +246,18 @@ Fold them into the local report:
 python appdef.py validate appdef/current.json --server-errors save-response.json
 ```
 
-`INFO_*` codes are reported as warnings; everything else is an error. If you only
-ran the local validator, say **“structurally clean, not server-verified”** — do
-not claim the app is deployable.
+Classify by `Severity`: `0` is fatal (the saved version is not runnable), `1` is
+a warning, `2` (including `INFO_*`) is informational. Do not infer fatality from
+the `ERROR_`/`INFO_` prefix — `ERROR_TABLE_SCHEMA_DOES_NOT_MATCH_PROVIDER` is a
+severity-1 warning, while a severity-0 `ERROR_INVALID_CONSTRAINT` blocks
+runnability.
+
+After a save, confirm runnability from `GET /api/template/{appId}`:
+`Success: true`. The `Runnable` flag in a local appdef does not prove the server
+compiled the saved version — fetch the server copy and check it.
+
+If you only ran the local validator, say **“structurally clean, not
+server-verified”** — do not claim the app is deployable.
 
 ## 6. Files
 
