@@ -1,6 +1,6 @@
 ---
 name: appsheet-patterns
-description: Use when designing or debugging AppSheet behavior — expressions, schema conventions, roles and security filters, slices, views, actions, and automations. Provides the house patterns that keep apps runnable and maintainable, the correct mechanism for each job, and the expression/security gotchas that otherwise cost a debugging session.
+description: Use when designing or debugging AppSheet behavior — expressions, schema conventions, roles and security filters, slices, views, actions, automations, and the data-plane AppSheet API (row add/edit/delete/find via the Integrations access key). Provides the house patterns that keep apps runnable and maintainable, the correct mechanism for each job, and the expression/security gotchas that otherwise cost a debugging session.
 ---
 
 # AppSheet patterns and conventions
@@ -20,6 +20,8 @@ click* and `appsheet-appdef` for verification.
 | Highlight a row | Format rule | Action |
 | Change data on a button | Action (`SET_COLUMN_VALUE`) | Automation |
 | React to a data change | Bot / automation | Action |
+| Read/write rows from an external system | **AppSheet API** (`IN:` toggle + access key) | Typing into the sheet |
+| Bulk-seed or backfill data | **AppSheet API** | Manual entry, sheet edit |
 | Prefill a new row | `Initial value` or `LINKTOFORM` | App formula |
 | Compute a value continuously | App formula (virtual column) | Initial value |
 
@@ -124,6 +126,9 @@ Non-negotiables:
   COUNT(SELECT(Users[Email], AND([Email] = [_THISROW].[Email], [UserID] <> [_THISROW].[UserID]))) = 0
   ```
 - Test with a real non-Admin user. Admin bypasses many mistakes.
+- The **Application Access Key** (Settings → Integrations → `IN:`) is app-wide
+  data access, not a user session. It does not inherit per-user role rules that
+  depend on `USEREMAIL()`. Store it as a secret and rotate it if it leaks.
 
 See `references/security.md`.
 
@@ -145,7 +150,46 @@ See `references/security.md`.
 
 See `references/views-actions.md`.
 
-## 6. Debugging workflow
+## 6. Data-plane API (rows)
+
+The AppSheet API reads and writes **rows**. It does not change the app
+definition — that is the editor or `POST /api/saveapp`. A pure data change leaves
+the appdef identical, so a clean `diff` is expected, not a failure.
+
+Enable it in the editor: **Settings → Integrations → `IN: from cloud services to
+your app`**. That toggle generates the **Application Access Key**, which is the
+whole authentication story.
+
+```bash
+curl -sS -X POST \
+  "https://api.appsheet.com/api/v2/apps/$APP_ID/tables/Projects/action" \
+  -H "ApplicationAccessKey: $APP_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"Action":"Find",
+       "Properties":{"Selector":"Filter(Projects, [ProjectID] = \"PRJ-001\")"},
+       "Rows":[]}'
+```
+
+Actions are `Add`, `Edit`, `Delete`, `Find`. The table segment is the AppSheet
+table name, not the sheet name. Rows are keyed by column `Name`, not
+`DisplayName`.
+
+Rules:
+
+- The key is an app-wide data credential, not a user account. Store it as a
+  secret; it is not in the appdef. Regenerating it invalidates the old one.
+- There is no interactive user on an API call, so `USEREMAIL()`-based filters
+  are the usual reason a `Find` comes back empty.
+- `Add` is not idempotent. On a timeout, `Find` before retrying.
+- Set audit columns yourself; they are not filled in automatically.
+- Do not send virtual columns. Refs take the referenced key value, not `Row ID`.
+- Do not use it for schema changes, and do not bypass app validation by editing
+  the sheet directly.
+
+See `references/api.md` for the request/response shapes, examples, and the smoke
+test.
+
+## 7. Debugging workflow
 
 1. Reproduce with the smallest role and the smallest view.
 2. `appdef.py search <expr-fragment>` to find every place the expression or
@@ -159,7 +203,7 @@ See `references/views-actions.md`.
 6. Only then open the editor. Use `Preview app as` with the failing user.
 7. After the fix, diff the appdef and add a regression note to the app repo.
 
-## 7. Anti-patterns
+## 8. Anti-patterns
 
 | Anti-pattern | Why it hurts | Do instead |
 |---|---|---|
@@ -170,4 +214,6 @@ See `references/views-actions.md`.
 | Empty view column order | Leaks IDs/audit fields | Explicit order |
 | `UNIQUEID()` as a visible key | Unreadable refs | Human-readable key or label |
 | Editing appdef JSON directly | No deployment path | Editor + diff |
+| Writing rows straight into the sheet | Bypasses `Valid_If`, audit columns, automations | AppSheet API or the app |
+| Committing the Application Access Key | App-wide data credential in git | Environment variable / secret store |
 | Screenshot-driven UI work | Context burn, fragile | DOM-first + appdef |

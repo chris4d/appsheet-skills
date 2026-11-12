@@ -16,7 +16,7 @@ editor by accessible names, and spend the image budget only on visual proof.
 | [`appsheet-appdef`](skills/appsheet-appdef/SKILL.md) | Reading, searching, auditing, diffing, and validating the app definition JSON; generating a compact app spec | Before any editor work, and after every save |
 | [`appsheet-editor`](skills/appsheet-editor/SKILL.md) | Navigating the legacy/improved editor, editing columns/views/actions/security, expression fields, save/preview/deploy, DOM recipes, and the verified `saveapp` bulk-save API | When you must click or bulk-edit |
 | [`appsheet-build`](skills/appsheet-build/SKILL.md) | End-to-end build/change process: baseline → edit → diff → validate → preview → deploy; build order; test matrix; definition of done | Starting a new app or a multi-step change |
-| [`appsheet-patterns`](skills/appsheet-patterns/SKILL.md) | Expressions, schema conventions, roles/security, slices, views/actions, anti-patterns | Designing behavior or debugging a rule |
+| [`appsheet-patterns`](skills/appsheet-patterns/SKILL.md) | Expressions, schema conventions, roles/security, slices, views/actions, anti-patterns, and the data-plane AppSheet API (row add/edit/delete/find via the Integrations access key) | Designing behavior, debugging a rule, or moving rows from outside the app |
 
 They are complementary, not alternatives. A typical task loads
 `appsheet-appdef` first, `appsheet-build` for the plan, `appsheet-editor` for the
@@ -108,6 +108,21 @@ and poll the version (a save takes 60–230 s); treat severity 0 as fatal; and
 confirm `GET /api/template` returns `Success: true`. It is a speed tool, not a
 shortcut around the diff/validate/preview loop.
 
+### Data vs. definition
+
+Two different APIs, two different jobs:
+
+| Plane | What it changes | Path |
+|---|---|---|
+| Definition | tables, columns, views, actions, security, automations | editor or `POST /api/saveapp` |
+| Data | rows | AppSheet API (`Settings → Integrations → IN: from cloud services to your app`) |
+
+The data API is enabled by one toggle and authenticated with the **Application
+Access Key** it generates. Use it to seed, backfill, bulk-correct, or sync rows —
+not to change the app. A pure data change leaves the appdef identical, so a clean
+`diff` is the expected result. Contract, examples, and gotchas are in
+`skills/appsheet-patterns/references/api.md`.
+
 ## Screenshot budget
 
 The model provider caps context at 30 images. Treat images as a scarce resource:
@@ -156,6 +171,7 @@ appsheet-skills/
       references/security.md
       references/views-actions.md
       references/schema-conventions.md
+      references/api.md
 ```
 
 ## Provenance
@@ -165,7 +181,10 @@ a live production AppSheet app and its saved Playwright accessibility snapshots,
 plus the app's own build guide. The `appdef.py` field accessors were verified
 against a PlatformVersion 5.1 appdef. The `POST /api/saveapp` contract was
 verified on a live account, and the validator/diff blind spots called out by that
-session are now covered.
+session are now covered. The `Settings → Integrations` toggle and the
+`Application Access Key` it generates were confirmed on a live account; the
+request shapes in `references/api.md` follow the public AppSheet API and should
+be re-checked if the endpoint changes.
 
 AppSheet changes its UI. When a selector or heading no longer matches, update
 `appsheet-editor` rather than working around it silently; the skill is meant to

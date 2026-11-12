@@ -211,7 +211,11 @@ Other Security tree items: `Require sign-in`, `Domain Authentication`, `Options`
   headings as legacy.
 - **Security** → `Security Filters` → per-table `Access:` / `Filter:` summaries,
   expand to edit.
-- **Settings** → app properties, documentation, etc.
+- **Settings** → app properties, documentation, etc. **Integrations** lives here:
+  `IN: from cloud services to your app` is the toggle that enables the data API
+  and generates the **Application Access Key**. `OUT:` is the outbound webhook
+  direction and is a different switch. If the nav differs (legacy), the pane is
+  still called `Integrations` — locate it by name rather than guessing a path.
 
 The improved editor's left nav uses `treeitem` roles and `heading [level=3]`
 labels. Use `browser_find` for the table name and then scope the snapshot to the
