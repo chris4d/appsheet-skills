@@ -134,6 +134,7 @@ python <skill-dir>\scripts\appdef.py summary appdef/current.json
 | Find a name or expression | `search <appdef> "ApprovalStatus"` |
 | Structural checks before deploy | `validate <appdef>` |
 | Fold in server `AppErrors` from a save response | `validate <appdef> --server-errors save-response.json` |
+| Report only new errors vs a known-good app | `validate <appdef> --baseline appdef/current.json` |
 | What changed after an edit? | `diff <before> <after>` |
 | Compact spec for the repo / context | `export-md <appdef> docs/app-spec.md` |
 | Compact copy (no whitespace) | `compact <in> <out>` |
@@ -237,7 +238,8 @@ actions, duplicate names. It does not replace the AppSheet compiler.
 Server errors such as `INFO_SIGNIN_ALLOWLIST` and `INFO_IMAGE_NOTPRESENT` only
 come from:
 
-- the `AppErrors` array in a `POST /api/saveapp` response, or
+- the `AppErrors` object in a `POST /api/saveapp` response (live shape is
+  `{ "Errors": [...] }`, not a bare array), or
 - `localStorage[appId + "_errors"]` in the editor.
 
 Fold them into the local report:
@@ -254,7 +256,34 @@ runnability.
 
 After a save, confirm runnability from `GET /api/template/{appId}`:
 `Success: true`. The `Runnable` flag in a local appdef does not prove the server
-compiled the saved version — fetch the server copy and check it.
+compiled the saved version - fetch the server copy and check it.
+
+### Validate the API template, not the editor copy
+
+The two copies are not interchangeable for validation. Same app, same version:
+
+| Source | JSON | validate |
+|---|---|---|
+| `GET /api/template` → `Template` | 2.3 MB | 53 errors / 1 warning |
+| `window.currentApp().appTemplate` | 4.4 MB | 75 errors / 27 warnings |
+
+The delta is annotation-driven (`_index`, `_path`, `_isSystemGenerated`,
+`_isMinor`). Editor copies are fine to **diff** against each other — that was
+clean and showed only the intended change — but their absolute error and warning
+counts are misleading. Validate the API template.
+
+### Report new errors, not absolute ones
+
+On an app with genuine pre-existing problems, a clean `validate` may never be
+achievable. Compare against a known-good baseline instead of chasing every
+historical error:
+
+```powershell
+python appdef.py validate appdef/after.json --baseline appdef/current.json
+```
+
+Only errors that are new relative to the baseline are reported; the rest are
+counted as suppressed. Warnings are not filtered.
 
 If you only ran the local validator, say **“structurally clean, not
 server-verified”** — do not claim the app is deployable.

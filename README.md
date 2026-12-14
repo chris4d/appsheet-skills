@@ -180,8 +180,12 @@ The editor map and expression patterns were derived from real sessions against
 a live production AppSheet app and its saved Playwright accessibility snapshots,
 plus the app's own build guide. The `appdef.py` field accessors were verified
 against a PlatformVersion 5.1 appdef. The `POST /api/saveapp` contract was
-verified on a live account, and the validator/diff blind spots called out by that
-session are now covered. The `Settings → Integrations` toggle and the
+observed on live accounts but is **not** settled: two sessions disagreed on the
+body transport (raw gzip vs comma-joined gzip bytes) and the required envelope.
+`appsheet-editor/references/saveapp.md` documents both forms and how to capture
+the real request. The validator/diff blind spots called out by those sessions are
+covered, and `validate` resolves Ref-to-slice targets and `ADD_RECORD_TO`
+assignment tables. The `Settings → Integrations` toggle and the
 `Application Access Key` it generates were confirmed on a live account; the
 request shapes in `references/api.md` follow the public AppSheet API and should
 be re-checked if the endpoint changes.

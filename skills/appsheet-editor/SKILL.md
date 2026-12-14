@@ -49,17 +49,24 @@ app; it reloads the editor.
 
 ## 2. Get to the app
 
-The stable deep link is:
+The deep link is:
 
 ```
-https://www.appsheet.com/template/appdef?appId=<appId>&appName=<appName>
+https://www.appsheet.com/template/AppDef?appId=<appId>&appName=<appName>
 ```
 
-`appId` is the app GUID; `appName` is the `Name` field. Both are in the appdef.
-This saves several clicks versus the app picker.
+- Path segment is **`AppDef`** (capital A and D). Lowercase `/template/appdef`
+  returned `/Home/NotFound` in a live session.
+- `appId` is the app GUID.
+- `appName` is the appdef **`Name`** field — the internal short name such as
+  `SMSTESTCRM-548964283-26-02-10`. It is **not** `ShortName` (the display name,
+  e.g. `SMS CRM`). Mixing those two up produces a 404 that looks like a bad GUID.
 
-Fallback: `https://www.appsheet.com/` → sign in → **My Apps** → open the app.
-If a session is already open on the editor, reuse it.
+A trailing `#Data.Columns.<Table>_Schema` opens a specific pane.
+
+Fallback that always works: open `/home/apps` and click the `[role="row"]` whose
+text starts with the app's display name. If a session is already on the editor,
+reuse it.
 
 ## 3. Legacy editor map
 
@@ -344,9 +351,15 @@ with a gzipped body `{appId, appJson: JSON.stringify(template), validate: true}`
 latter can fail with `400 Unable to deserialize app.` even when gzipped. Read
 with `/api/template`; write with the editor copy.
 
+The transport is the fragile part. The editor serializes gzip bytes as a
+comma-separated string of decimal values (`"31,139,8,..."`), not a raw
+`ArrayBuffer`, and adds `location`, `locale`, `tzOffset`, and `userSettings` to
+the envelope. One session reports raw gzip working and another reports it
+failing; `references/saveapp.md` documents both forms and a decision procedure.
+
 It returns `Success`, `AppErrors`, `CommitHash`, `BuildHash`, and the new app in
-`App`. It is version-sensitive — if the response shape changes, fall back to the
-editor and update the reference.
+`App`. `AppErrors` may be `{ Errors: [...] }`, not a bare array. Do not claim a
+save works until you have seen `Success: true` and the version advanced.
 
 Operational rules:
 

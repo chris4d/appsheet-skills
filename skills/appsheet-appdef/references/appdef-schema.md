@@ -98,6 +98,10 @@ stored in the Ref cell; it should be the target's `IsKey` column. AppSheet
 database tables also carry an auto, undeletable `Row ID`; semantic keys coexist
 with it (see `appsheet-patterns/references/schema-conventions.md`).
 
+`ReferencedTableName` may name a **slice**, not a table (`Active Companies`,
+`Active Employees`). Resolve through `TableSlices[].SourceTable` before
+concluding the target is missing — `validate` does this.
+
 Ref columns often also carry `IsAPartOf` in `TypeAuxData`; if true, child rows
 are treated as line items of the parent.
 
@@ -145,7 +149,8 @@ not a security boundary.
 `ActionDefinition` keys worth reading:
 
 ```
-Assignments: [{ ColumnToEdit, NewColumnValue }]   # SET_COLUMN_VALUE
+Assignments: [{ ColumnToEdit, NewColumnValue }]   # SET_COLUMN_VALUE / ADD_RECORD_TO
+ReferencedTable: "StageHistory"                   # ADD_RECORD_TO target
 NavigateTarget: "=LINKTOFORM(...)"                # NAVIGATE_APP
 Prominence: "Display_Prominently" | "Display_Overlay" | "Display_Inline" | "Do_Not_Display"
 NeedsConfirmation, ConfirmationMessage, BulkApplicable, ModifiesData
@@ -154,6 +159,10 @@ InputParametersUsed
 
 For `SET_COLUMN_VALUE`, `Assignments` is the full list. The top-level
 `ColumnToEdit` / `Value` only describe the first assignment.
+
+For `ADD_RECORD_TO`, the assignments belong to `ActionDefinition.ReferencedTable`,
+**not** the action's `Table`. Reading them against the source table produces
+false "missing column" errors; `validate` resolves the target for you.
 
 ## Presentation.Controls (views)
 

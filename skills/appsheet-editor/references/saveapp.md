@@ -5,10 +5,13 @@ bulk/automation path when you need to apply many coordinated changes, or when a
 UI-only change would take dozens of clicks. Either way: capture before/after and
 diff.
 
-This contract was verified on a live account. Treat it as version-sensitive; if
-the endpoint shape changes, fall back to the editor and update this file.
+> **Confidence warning.** Two live sessions disagree about the request
+> transport, and neither is confirmed end-to-end. The editor-exact form below
+> was captured from the running bundle and a real `fetch` hook, but its response
+> was never observed. Read "Transport: two observed forms" before trusting
+> either, and settle it with the capture recipe at the end.
 
-## Contract
+## Endpoint and headers
 
 ```
 POST https://www.appsheet.com/api/saveapp
@@ -17,40 +20,106 @@ Content-Encoding: gzip
 x-requested-with: XMLHttpRequest
 ```
 
-Body (before gzip):
+## The envelope
 
-```json
-{
-  "appId": "<app guid>",
-  "appJson": "<JSON.stringify(template)>",
-  "validate": true
-}
+The editor's save thunk builds the body from `getDynamicProperties()`, not from
+`{appId, appJson, validate}` alone:
+
+```js
+const b = g.default.current(a).appTemplate;
+const y = Object.assign({}, i, {
+  appId: b.Id,
+  appJson: JSON.stringify(b),
+  validate: !!e
+});
+ajaxPost("/api/saveapp", y, { contentType: "json", contentEncoding: "gzip" })
 ```
 
-Critical details:
+`i` supplies these fields, and they are part of the envelope:
 
-- The request body bytes must be **gzip-compressed**. Sending plain JSON returns
-  `400 Unable to deserialize app.`
-- `appJson` must be a **string**, not an object. Passing an object returns
-  `400 ArgumentException`.
-- `validate: true` asks the server to run its checks and return `AppErrors`.
-- The response is JSON with `Success`, `App` (a JSON string), `AppErrors`,
-  `CommitHash`, `BuildHash`, and `ErrorDescription`.
+| Field | Observed value | Notes |
+|---|---|---|
+| `location` | `"0, 0"` | a **string**, not an array |
+| `locale` | `"en-US"` | |
+| `tzOffset` | `480` | minutes |
+| `userSettings` | object of strings | `_EMAIL`, `_NAME`, `_LOCATION`, `IsAdmin`, `DevMode`, `Option 3`…`Option 9`, `_THISUSER` |
+| `appId` | GUID | |
+| `appJson` | `JSON.stringify(appTemplate)` | can be 4 MB+ |
+| `validate` | `false` | the Save button sends false; `true` requests server checks |
 
-Success looks like:
+A minimal `{appId, appJson, validate}` body was reported working in an earlier
+session and reported failing with `400 Unable to deserialize app.` in a later
+one. Treat the dynamic-properties envelope as the safe default, because it is
+what the editor actually sends.
+
+## Transport: two observed forms
+
+`ajaxPost(..., {contentEncoding: "gzip"})` does **not** put raw gzip bytes on the
+wire. It serializes them as a **comma-separated string of decimal byte values**:
+
+```
+"31,139,8,0,0,0,0,0,0,3,236,189,137,114,..."
+```
+
+`31,139,8` is `1f 8b 08` — the gzip magic. In one capture, 212,001 gzip bytes
+became a 758,295-character body.
+
+| Form | Body | Status |
+|---|---|---|
+| **A. Editor-exact** | `gzip(payload)` bytes joined with `,` as a string | Captured from the editor; response not observed |
+| **B. Raw gzip** | gzip bytes as `ArrayBuffer` / `Uint8Array` | Reported `Success: true` in one session; reported `400` in another |
+
+Working form A:
+
+```js
+const gz = new Uint8Array(await new Response(
+  new Blob([payload]).stream().pipeThrough(new CompressionStream('gzip'))
+).arrayBuffer());
+const body = Array.prototype.join.call(gz, ',');   // the step that differs
+await fetch('/api/saveapp', {
+  method: 'POST', credentials: 'include',
+  headers: { 'Content-Type': 'application/json',
+             'Content-Encoding': 'gzip',
+             'x-requested-with': 'XMLHttpRequest' },
+  body
+});
+```
+
+### Decision procedure
+
+1. Replay form A first — it matches the editor byte for byte.
+2. On `400 Unable to deserialize app.`, change **one** variable at a time:
+   transport (A ↔ B), then envelope (minimal ↔ dynamic properties).
+3. If both fail, stop guessing and capture a real save (recipe below). The
+   request shape is version-sensitive and may differ by account.
+4. Only after a `Success: true` should you record which combination worked, and
+   update this file.
+
+Do not conclude "the template is bad" from a 400. A valid, gzipped,
+correctly-shaped payload produced this error; the encoding was the difference.
+
+## Response
 
 ```json
 {
   "Success": true,
   "ErrorDescription": "App saved successfully",
-  "AppErrors": [],
+  "AppErrors": { "Errors": [] },
   "CommitHash": "...",
   "BuildHash": "...",
   "App": "{...new template...}"
 }
 ```
 
-The new `Version` and `LastModified` are inside the `App` string.
+- `App` is a JSON **string**; the new `Version` is `JSON.parse(App).Version`.
+- `AppErrors` is an **object with an `Errors` array** on the live editor
+  (`e.AppErrors?.Errors`), not a bare array. Some captures show `[]`. Unwrap
+  both shapes before iterating.
+- The editor reloads when `window.BUILD_HASH === response.BuildHash`; its
+  `.catch` path calls `reloadPage()`, which is why a save fired from the editor
+  SPA is unreliable to observe.
+
+`appdef.py validate --server-errors` accepts either shape.
 
 ## Verify without reloading the editor
 
@@ -136,14 +205,20 @@ async () => {
   view.Name = 'New View Name';
   // ... any other coordinated edits ...
 
-  // 4. Save. Body must be gzip-compressed.
+  // 4. Save. Match the editor: dynamic properties + comma-joined gzip bytes.
   const payload = JSON.stringify({
+    location: '0, 0',
+    locale: 'en-US',
+    tzOffset: new Date().getTimezoneOffset(),
+    userSettings: {},
     appId,
     appJson: JSON.stringify(template),
     validate: true
   });
-  const gz = new Blob([payload]).stream().pipeThrough(new CompressionStream('gzip'));
-  const body = await new Response(gz).arrayBuffer();
+  const gz = new Uint8Array(await new Response(
+    new Blob([payload]).stream().pipeThrough(new CompressionStream('gzip'))
+  ).arrayBuffer());
+  const body = Array.prototype.join.call(gz, ',');
 
   const res = await fetch('/api/saveapp', {
     method: 'POST',
@@ -169,23 +244,55 @@ async () => {
 }
 ```
 
+If `userSettings: {}` is rejected, capture a real save and replay its
+`userSettings` verbatim — it carries `_EMAIL`, `_NAME`, and the app's option
+values.
+
 The `pipeThrough` form above is safe. If you build the gzip stream manually, start
 reading its `readable` **before or concurrently with** writing: awaiting a large
 `writer.write()` before anything reads `readable` deadlocks on ~1 MB payloads.
 
 If `CompressionStream` is unavailable, gzip in Node/PowerShell and send the bytes
-through the same authenticated session. Do not send uncompressed JSON.
+through the same authenticated session. Do not send uncompressed JSON. Apply the
+same transport (comma-joined decimal bytes) unless you have confirmed that raw
+gzip works on your account.
 
 Node:
 
 ```js
 const zlib = require("zlib");
-const body = zlib.gzipSync(JSON.stringify({ appId, appJson: JSON.stringify(template), validate: true }));
+const gz = zlib.gzipSync(JSON.stringify(payload));
+const body = Array.prototype.join.call(new Uint8Array(gz), ",");
 ```
 
-PowerShell/.NET: use `System.IO.Compression.GZipStream` over the UTF-8 JSON bytes.
-In both cases, reuse the editor session's cookie header; do not re-authenticate
-with a different account.
+PowerShell/.NET: gzip the UTF-8 JSON bytes, then join the bytes with `,` into a
+string. In all cases, reuse the editor session's cookie header; do not
+re-authenticate with a different account.
+
+## Capture the real save request
+
+When the contract is in doubt, observe it instead of guessing. Hook `fetch` (not
+`XMLHttpRequest` — an XHR hook captures nothing), stash the body, then trigger
+the editor's own save:
+
+```js
+// 1. Install the hook.
+const orig = window.fetch;
+window.fetch = async function (url, opts) {
+  if (String(url).includes('/api/saveapp') && opts?.body) {
+    localStorage.setItem('__saveBody', String(opts.body).slice(0, 2000));
+    localStorage.setItem('__saveHeaders', JSON.stringify(opts.headers || {}));
+  }
+  return orig.apply(this, arguments);
+};
+
+// 2. Call the editor's global save, then read localStorage['__saveBody'].
+//    The body starts "31,139,8,..." if the transport is comma-joined bytes.
+await window.saveChanges(false);
+```
+
+Store only a prefix: the full body is hundreds of kilobytes. This is also how to
+recover `userSettings` and `tzOffset` without decompiling the bundle.
 
 ## Safe workflow
 
@@ -219,7 +326,7 @@ with a different account.
 
 | Symptom | Cause | Fix |
 |---|---|---|
-| `400 Unable to deserialize app.` | Body not gzipped **or** wrong template shape (API template instead of the editor copy) | Gzip the bytes; save `window.currentApp().appTemplate` |
+| `400 Unable to deserialize app.` | Wrong **transport** (raw gzip vs comma-joined bytes), missing envelope properties, or the wrong template shape | Replay the editor-exact form A; add `location`/`locale`/`tzOffset`/`userSettings`; save `window.currentApp().appTemplate` |
 | `400 ArgumentException` | `appJson` sent as an object | `JSON.stringify(template)` |
 | `409` "someone has already created version X" | A duplicate or earlier save already produced that version | Re-read the live version; rebase or bump `Version`; save once |
 | Save hangs / client times out | Normal: the server can take 60–230 s | Do not retry; poll `GET /api/template` for the version |
@@ -253,7 +360,10 @@ changing anything else.
 - Do not log the full request body; it contains the entire app definition.
 - Do not mutate `window.currentApp().appTemplate` in place and then save it; keep
   a clean baseline for the diff.
-- Do not treat `Success: true` as “no warnings”. Inspect `AppErrors`.
+- **Do not claim `saveapp` works until you have seen `Success: true` and the
+  version advanced.** The transport is the least stable part of this contract.
+- Do not treat `Success: true` as "no warnings". Inspect `AppErrors` (unwrap
+  `.Errors` when it is an object).
 - Do not retry a timed-out save until you have checked whether the live version
   advanced.
 - Do not run `saveapp` from the editor SPA; use a neutral same-origin tab.

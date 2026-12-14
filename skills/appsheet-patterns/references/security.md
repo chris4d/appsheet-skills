@@ -45,6 +45,29 @@ If the app must work for an unlisted user, wrap the role lookup with a default:
 IF(ISBLANK(LOOKUP(USEREMAIL(), "Users", "Email", "Role")), "Viewer", LOOKUP(USEREMAIL(), "Users", "Email", "Role"))
 ```
 
+## Roles may be decorative
+
+`Behavior` declaring roles like `User` and `Admin` does **not** mean they are
+wired. `USERROLE()` only returns something when a role-assignment source is
+configured. In one 143-action app, `Behavior` declared two roles and **nothing**
+used `USERROLE()` — `USERROLE() = "Admin"` would have been false for every user,
+including admins.
+
+Before designing around roles:
+
+1. `appdef.py search <appdef> "USERROLE"` — if it appears nowhere, do not
+   introduce it as a gate.
+2. Check whether a role column is actually populated and mapped.
+3. Prefer the app's existing gate. A `Users`/`Employees` lookup is reliable and
+   observable:
+
+```appsheet
+LOOKUP(USEREMAIL(), "Employees", "_ComputedEmail", "IsAdmin") = TRUE
+```
+
+That compiles to `ANY(SELECT(Employees[IsAdmin], [_ComputedEmail] = USEREMAIL()))`
+and does not depend on role plumbing.
+
 ## Table update rules
 
 `Are updates allowed?` controls adds/edits/deletes. Use one expression per table:

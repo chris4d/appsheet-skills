@@ -408,7 +408,47 @@ Column-grid rows expose an edit button with `title="edit"`:
 })()
 ```
 
-## 18. Guardrails
+## 18. Get a large appdef out of the page
+
+`page.evaluate` cannot return a 4 MB object — the result is serialized into the
+tool response and will blow the context budget or fail. Write it to a file and
+pull the file off the tab instead.
+
+```js
+// In the editor tab. `tpl` is window.currentApp().appTemplate.
+const s = JSON.stringify(tpl);
+const buf = await new Response(new Blob([s]).stream()
+  .pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+const a = document.createElement('a');
+a.href = URL.createObjectURL(new Blob([buf], { type: 'application/gzip' }));
+a.download = 'appdef.json.gz';
+document.body.appendChild(a); a.click(); a.remove();
+```
+
+Then list the tab's downloads, fetch the file, and decompress on your side
+(`files.list({ tabID })` → `files.get({ tabID, fileID })` in harnesses that
+expose a files API; otherwise read the download directory). A 4.4 MB appdef
+gzipped is ~120 KB, which is safe to move and store.
+
+### Hand the editor copy to a neutral tab
+
+The editor copy exists only in the editor page, but the save must run elsewhere
+(the editor reloads on `BuildHash` change and aborts the request).
+`localStorage` is shared per origin:
+
+```js
+// editor tab
+localStorage.setItem('__base', JSON.stringify(window.currentApp().appTemplate));
+
+// neutral same-origin tab
+const tpl = JSON.parse(localStorage.getItem('__base'));
+```
+
+A 4.4 MB template fits the ~5 MB quota, but only just — one session had 17 other
+keys present. If the app grows, strip annotations (`_index`, `_path`,
+`_isSystemGenerated`, `_isMinor`) before storing, or use IndexedDB.
+
+## 19. Guardrails
 
 - Re-locate after every snapshot or navigation. Refs (`e123`) expire.
 - Return counts and short strings, not DOM subtrees.

@@ -830,7 +830,11 @@ def _check_expr_refs(expr: str, table: str, all_columns: dict, where: str,
         errors.append(f"{where}: references missing column {table}.{c}")
 
 
-def cmd_validate(d: dict, args):
+def collect_issues(d: dict, server_errors_path: str | None = None):
+    """Return (errors, warnings) for one appdef.
+
+    Separated from printing so `validate --baseline` can diff two reports.
+    """
     errors: list[str] = []
     warnings: list[str] = []
     tm = table_map(d)
@@ -838,6 +842,7 @@ def cmd_validate(d: dict, args):
     all_columns = {t: column_map(d, t) for t in tm}
     view_names = [c.get("Name") for c in controls(d) if c.get("Name")]
     slice_names = [s.get("Name") for s in slices(d) if s.get("Name")]
+    slice_map = {s.get("Name"): s for s in slices(d) if s.get("Name")}
 
     # Tables
     for t in datasets(d):
@@ -866,13 +871,21 @@ def cmd_validate(d: dict, args):
         for c in cs.values():
             cn = c.get("Name")
             rt = ref_table(c)
-            if rt and rt not in tm:
+            # A Ref may target a slice, not a table. Resolve through the slice
+            # to its source table before declaring the target missing.
+            if rt in tm:
+                target = rt
+            elif rt in slice_map:
+                target = slice_map[rt].get("SourceTable")
+            else:
+                target = None
+            if rt and target not in all_columns:
                 errors.append(f"column {name}.{cn}: Ref to missing table {rt}")
             elif rt:
                 a = aux(c)
                 rk = a.get("ReferencedKeyColumn")
                 if rk:
-                    target_cols = all_columns.get(rt, {})
+                    target_cols = all_columns.get(target, {})
                     if rk not in target_cols:
                         errors.append(
                             f"column {name}.{cn}: Ref key {rt}.{rk} does not exist")
@@ -920,7 +933,6 @@ def cmd_validate(d: dict, args):
                          f"slice {sn} filter", errors, warnings)
 
     # Views
-    slice_map = {s.get("Name"): s for s in slices(d)}
     for c in controls(d):
         vn = c.get("Name") or "?"
         src = view_data(c)
@@ -963,10 +975,18 @@ def cmd_validate(d: dict, args):
         ac = all_columns.get(at, {})
         if a.get("ColumnToEdit") and a["ColumnToEdit"] not in ac:
             errors.append(f"action {an}: missing column {at}.{a['ColumnToEdit']}")
+
+        # ADD_RECORD_TO writes into another table; its assignments belong to the
+        # referenced table, not the action's source table.
+        assign_table = at
+        if (a.get("ActionType") or "").upper() == "ADD_RECORD_TO":
+            assign_table = action_definition(a).get("ReferencedTable") or at
+        assign_cols = all_columns.get(assign_table, {})
         for x in action_assignments(a):
             col = x.get("ColumnToEdit")
-            if col and col not in ac:
-                errors.append(f"action {an}: assignment to missing column {at}.{col}")
+            if col and col not in assign_cols:
+                errors.append(
+                    f"action {an}: assignment to missing column {assign_table}.{col}")
 
     for table, names in action_names_by_table.items():
         dupes = sorted({n for n in names if names.count(n) > 1})
@@ -980,16 +1000,26 @@ def cmd_validate(d: dict, args):
         errors.append("app is marked invalid")
 
     # Optional: fold in the AppErrors from a POST /api/saveapp response.
-    if getattr(args, "server_errors", None):
+    if server_errors_path:
         try:
-            with open(args.server_errors, "r", encoding="utf-8-sig") as f:
+            with open(server_errors_path, "r", encoding="utf-8-sig") as f:
                 resp = json.load(f)
         except (OSError, json.JSONDecodeError) as e:
             errors.append(f"server-errors file: {e}")
         else:
             if resp.get("Success") is False:
                 errors.append("saveapp: Success=false")
-            for e in (resp.get("AppErrors") or []):
+            app_errors = resp.get("AppErrors")
+            # The live editor returns {"Errors": [...]}; older captures return
+            # a bare array. Accept both rather than iterating a dict's keys.
+            if isinstance(app_errors, dict):
+                app_errors = app_errors.get("Errors") or []
+            if not isinstance(app_errors, list):
+                app_errors = []
+            for e in app_errors:
+                if not isinstance(e, dict):
+                    warnings.append(f"server: {e}")
+                    continue
                 code = e.get("ErrorCode") or "SERVER"
                 msg = e.get("Description") or e.get("DetailedErrorMessage") or json.dumps(e)
                 line = f"server {code}: {msg}"
@@ -1005,7 +1035,26 @@ def cmd_validate(d: dict, args):
                 else:
                     errors.append(line)
 
-    out = {"errors": errors, "warnings": warnings}
+    return errors, warnings
+
+
+def cmd_validate(d: dict, args):
+    errors, warnings = collect_issues(d, getattr(args, "server_errors", None))
+
+    suppressed = 0
+    baseline_path = getattr(args, "baseline", None)
+    if baseline_path:
+        try:
+            baseline = load_appdef(baseline_path)
+        except (OSError, json.JSONDecodeError, SystemExit) as e:
+            errors.append(f"baseline file: {e}")
+        else:
+            base_errors, _ = collect_issues(baseline)
+            base_set = set(base_errors)
+            suppressed = sum(1 for e in errors if e in base_set)
+            errors = [e for e in errors if e not in base_set]
+
+    out = {"errors": errors, "warnings": warnings, "suppressed": suppressed}
     if args.json:
         print(json.dumps(out, indent=2))
         return
@@ -1015,8 +1064,10 @@ def cmd_validate(d: dict, args):
     print(f"Warnings: {len(warnings)}")
     for w in warnings:
         print(f"  WARN   {w}")
+    if suppressed:
+        print(f"Suppressed: {suppressed} pre-existing error(s) also present in the baseline")
     if not errors:
-        print("\nOK - no structural errors.")
+        print("\nOK - no new structural errors." if suppressed else "\nOK - no structural errors.")
 
 
 # ---------------------------------------------------------------------------
@@ -1404,6 +1455,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp = add("validate", "structural checks")
     sp.add_argument("appdef")
     sp.add_argument("--server-errors", help="AppErrors JSON from POST /api/saveapp")
+    sp.add_argument("--baseline", help="report only errors that are new vs this appdef")
 
     sp = add("diff", "semantic diff of two appdefs")
     sp.add_argument("before")

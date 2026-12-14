@@ -43,6 +43,26 @@ House rule: 3–5 primary views; everything else `menu` or `ref`.
 - **Icon** is set for primary/menu views (`fas fa-*`).
 - **Display name** is set when the internal name is not user-friendly.
 
+### Hidden columns
+
+`IsHidden: true` is global. A hidden column is excluded from **every** view, form,
+and detail pane, and adding it to a view's `ColumnOrder` does nothing. There is
+no per-view way to reveal a globally hidden column.
+
+To surface a soft-delete flag or technical ID to one audience:
+
+```json
+{
+  "IsHidden": false,
+  "Show_If": "=LOOKUP(USEREMAIL(), \"Employees\", \"_ComputedEmail\", \"IsAdmin\") = TRUE"
+}
+```
+
+State the side effect when you do this: the column now also appears in that
+audience's **form** and **detail** panes. If an empty header or a stray field in
+a form is unacceptable, use a dedicated Admin-only view instead of unhiding the
+column globally.
+
 ### Detail views
 
 Show the label and the fields a user needs to decide or act. Inline child views
@@ -63,6 +83,25 @@ not every column.
 Build the component views first. A dashboard references view names; renaming a
 component later breaks the dashboard. Use a dashboard for a landing page, not as
 a substitute for navigation.
+
+## Naming families
+
+A consistent prefix scheme lets you infer an audience from a view name. One
+observed, working scheme:
+
+| Pattern | Meaning | Gate |
+|---|---|---|
+| `_X` (`_Employees`, `_Projects`, `_Notes`) | raw table, developer console | `LOOKUP(..., "DevMode") = TRUE` |
+| `X_Import` / `X_Export` / `X_Backup` | admin data plumbing | `LOOKUP(..., "IsAdmin") = TRUE` |
+| `Active X` | the everyday list | slice `AND([Active] <> FALSE, NOT([Trashed]))` |
+| `Inactive X`, `Trashed X` | partial admin views | slices |
+
+Note `_X` is **DevMode**, not Admin. That distinction is easy to misread: an app
+can have a complete developer "show everything" view and still have no equivalent
+for admins.
+
+Menu entries usually carry `ShowIf: null` and inherit visibility from the view.
+Setting it on both is redundant and creates two places to drift.
 
 ## Action types
 
