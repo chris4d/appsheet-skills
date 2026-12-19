@@ -290,8 +290,11 @@ server-verified”** — do not claim the app is deployable.
 
 ## 6. Files
 
-- `scripts/appdef.py` — the CLI (stdlib only).
-- `scripts/snapshot.ps1` — compact snapshot, rolling baseline, diff, validate,
+- `scripts/appdef.py` - the CLI (stdlib only).
+- `scripts/save_appdef.py` - atomic patch transaction: apply a named patch to a
+  fresh export, declare the delta, build a fresh save envelope, and assert the
+  postcondition (version advanced, runnable, changed paths == declared).
+- `scripts/snapshot.ps1` - compact snapshot, rolling baseline, diff, validate,
   gzip, prune.
 - `references/appdef-schema.md` — field-by-field reference and examples for
   writing new queries or a custom exporter.

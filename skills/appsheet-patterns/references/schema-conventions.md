@@ -74,7 +74,10 @@ Without a label, AppSheet falls back to the key, which is usually unreadable.
   enables inline add and cascade delete.
 - Add a virtual reverse column (`REF_ROWS("Child", "ParentID")`) when the parent
   detail view should show children. AppSheet often creates this automatically.
-- Avoid refs to a slice; refs point to tables.
+- A `Ref` **can** target a slice (`ReferencedTableName: "Active Employees"`), and
+  real apps do this. It is valid, but it ties the ref to the slice's filter: a
+  row outside the slice becomes unreachable through the ref. Prefer refs to
+  tables unless the restriction is intentional.
 
 ## Enums vs lookup tables
 
@@ -168,6 +171,9 @@ Rules:
   for the view, a security filter for access, or a stored rollup for reporting.
 - Do not duplicate a physical column "just in case". Add virtual columns when a
   view or action needs them.
+- Adding a **physical** column means editing the sheet/database and then
+  resyncing the table — a user step, because `Regenerate schema` is lossy. Adding
+  a virtual column is safe and is the agent's job. See `appsheet-editor` §3.
 
 ## Data sources
 

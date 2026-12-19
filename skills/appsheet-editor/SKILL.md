@@ -77,8 +77,9 @@ reuse it.
    `Expand`/`Collapse` button. The header summarizes `N columns:` and shows the
    key/label columns.
 3. Inside an expanded table:
-   - `button "Add Virtual Column"`
-   - `button "Regenerate Structure"` — **destructive-ish**; do not click casually
+   - `button "Add Virtual Column"` — safe; adds a computed column only
+   - `button "Regenerate Structure"` — **user step, not an agent step**. See
+     "Schema regeneration is a user step" below.
    - `button "View Table"`
    - a grid with headers: `Name`, `Type`, `Key?`, `Label?`, `Formula`, `Show?`,
      `Editable?`, `Require?`, `Initial Value`, `Display Name`, `Description`,
@@ -106,6 +107,31 @@ dialog "Column Definition"
 Use the `science` button next to a boolean/value field to switch it to an
 expression. The expression textbox displays a leading `=` as a **glyph**, not as
 part of the value: paste the expression **without** the `=`.
+
+### Schema regeneration is a user step
+
+**Never press `Regenerate Structure` / `Regenerate schema`.** It is not a "fix
+the column" button; it is a lossy resync of the whole table against its source:
+
+- it flattens some virtual columns (observed twice: `CreatedInApp`,
+  `MaterialNumber`);
+- it can silently drop deleted columns from slice and view column lists;
+- it reorders the schema.
+
+The agent's job is to **detect and hand off**, not to execute:
+
+1. Compare `DataSchemas[].Attributes` with the source's actual columns (sheet
+   headers, database `INFORMATION_SCHEMA`, or the editor's column grid).
+2. If they differ, stop and tell the user: which columns are new, renamed, or
+   missing, and that regeneration may flatten virtual columns and prune slice
+   column lists.
+3. Ask the user to run `Regenerate schema` themselves and save.
+4. After they do, re-export and `diff`. Restore any flattened attribute objects
+   wholesale from the pre-regeneration export — do not patch type fields one at
+   a time. Check `slices/*/columns` and `views/*/columns` for pruned entries.
+
+Adding a **virtual** column (`Add Virtual Column`) is safe and is the agent's
+job; changing the physical source structure is not.
 
 ### Data → Tables (table settings)
 
@@ -397,9 +423,10 @@ Guardrails:
 - Do not use pixel coordinates or CSS class names.
 - Do not edit an appdef JSON file and assume it is live. The save path is the
   editor or `POST /api/saveapp`; a file on disk is only a baseline.
-- Do not click `Regenerate Structure` to "fix" a column. It can drop virtual
-  columns and reorder the schema. Use it only when the data source structure
-  genuinely changed, and diff afterward.
+- Do not click `Regenerate Structure` / `Regenerate schema`. It is a user step.
+  It flattens virtual columns, prunes slice/view column lists, and reorders the
+  schema. Detect the drift, hand off, then diff and restore whole attribute
+  objects afterward. See "Schema regeneration is a user step" in §3.
 - Do not leave the app in a half-saved state. Save, diff, then continue.
 
 ## 11. References

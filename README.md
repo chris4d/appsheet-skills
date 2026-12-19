@@ -157,6 +157,7 @@ appsheet-skills/
     appsheet-appdef/
       SKILL.md
       scripts/appdef.py
+      scripts/save_appdef.py
       scripts/snapshot.ps1
       references/appdef-schema.md
     appsheet-editor/

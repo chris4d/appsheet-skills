@@ -72,6 +72,11 @@ building a later layer before its dependency exists.
   - audit columns where edits matter (`LastChangedBy`, `LastChangedDate`).
 - Add `Ref` columns only after the target table exists. Set the referenced table
   and, when the child is a line item, `Is a part of?`.
+- **Physical schema changes are a user step.** Adding a column to the sheet or
+  database, then resyncing it, means `Regenerate schema` — which is lossy and
+  prunes slice/view column lists. Detect the drift, hand it to the user, then
+  diff and restore whole attribute objects. Adding a *virtual* column is safe and
+  is the agent's job. See `appsheet-editor` §3.
 
 ### 2. Column definitions
 

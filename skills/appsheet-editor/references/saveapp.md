@@ -133,6 +133,131 @@ the pre-save values. This is cheaper and safer than reloading the editor.
 The editor reloads itself when `window.BUILD_HASH !== response.BuildHash`. If you
 are scripting inside the editor page, expect a reload after a successful save.
 
+## Known instability
+
+Four mechanisms make a hand-driven save unpredictable. Only the last is
+unavoidable.
+
+### 1. The head version moves without a save
+
+The editor commits on load when its copy is dirty. A failed save leaves it dirty,
+so the next reload can advance the head (`1.000379 → 1.000381 → 1.000383`) with
+no save involved. A body built from a base captured minutes earlier is stale and
+returns `409`.
+
+Mitigation: read the head immediately before building the body, and treat `409`
+as a normal retry — re-export, re-apply the patch, save again. Do not treat it as
+an exception.
+
+### 2. Derived fields are recomputed selectively
+
+Handing over a raw `ActionSettings` string rebuilds `ActionDefinition` and
+`ConditionEvaluatable` for some action types but not others. In one session the
+`SET_COLUMN_VALUE` conditions recompiled and the `ADD_RECORD_TO` condition did
+not. Nulling a derived field and hoping is a guess, not a contract.
+
+Mitigation: author the object **once in the editor UI**, then only edit scalar
+fields on it. Do not hand-write an `ActionSettings` string and expect the
+derived object to be rebuilt.
+
+### 3. Regeneration is lossy and it prunes
+
+`Regenerate schema` flattens some virtual columns (`CreatedInApp`,
+`MaterialNumber`) and can silently remove deleted columns from a slice's column
+list (`Outstanding_Orders`). It is a transformation, not a no-op.
+
+Mitigation: do not run it. Schema regeneration is a **user step** (see
+`appsheet-editor` §3): the agent detects that the source drifted, hands off, and
+diffs afterward. When you must repair its output, restore **whole attribute
+objects** from the pre-state rather than patching type fields one by one, and
+diff slice/view `columns` as well as columns. The harness below compares
+normalized paths, which include `slices/<name>/columns` and
+`views/<name>/columns`.
+
+### 4. Unknown fields are dropped silently
+
+A dataset `DisplayName` set outside the editor did not survive the save — no
+error, no warning. The appdef is a **projection** of the editor's model, not the
+model itself. If a field is not something the editor round-trips, setting it in
+JSON will not persist.
+
+Mitigation: none in the API. Do it in the UI.
+
+## Atomic save transaction
+
+`appsheet-appdef/scripts/save_appdef.py` turns a change into three steps with a
+declared postcondition, so a stale base or an unexpected mutation fails **before**
+the save instead of after a two-minute cycle.
+
+### Patch module
+
+```python
+# patch_add_admin_view.py
+import json
+
+DECLARED = [
+    "columns/Employees.Trashed/hidden",
+    "columns/Employees.Trashed/show_if",
+    "views/Projects_Form/columns",
+]
+
+def apply(appdef):
+    ...  # mutate and return the appdef
+    return appdef
+```
+
+Paths are the normalized model: `<section>/<name>[/<field>]`, with
+`slices/<name>/columns` and `views/<name>/columns` for list changes.
+
+### Steps
+
+```powershell
+# 1. Export the head, then immediately apply the patch to that fresh export.
+python save_appdef.py begin `
+  --head appdef/head.json `
+  --patch patches\add_admin_view.py `
+  --work .appdef-tx
+# fails (exit 3) if the patch changed paths it did not declare
+# fails (exit 2) if the patched app has structural errors
+# fails (exit 4) if the patch changed nothing
+
+# 2. Build the envelope. Refuses a head older than --max-age (default 300s).
+python save_appdef.py request `
+  --manifest .appdef-tx\manifest.json `
+  --out .appdef-tx\envelope.json `
+  --gzip-comma .appdef-tx\body.txt `
+  --gzip-raw .appdef-tx\body.gz
+
+# 3. POST it (browser or curl), then export the saved app and verify.
+python save_appdef.py verify `
+  --manifest .appdef-tx\manifest.json `
+  --after appdef\after.json
+# asserts: version advanced, runnable, and changed paths == DECLARED
+```
+
+### The retry loop
+
+```
+export head
+begin
+loop:
+  request
+  POST
+  if 409:
+      export head again        # the editor moved it
+      begin again              # re-apply the patch to the new base
+      continue
+  break
+export after
+verify
+```
+
+`begin` never applies a patch to a file prepared earlier — it takes the export you
+just produced and records its hash, mtime, and version. `request` re-checks the
+mtime and the patched-file hash. `verify` re-diffs head → after, so a derived
+field that recompiled differently, or a slice column that got pruned, shows up as
+an undeclared path rather than a silent surprise.
+
 ## Save timing, retries, and version collisions
 
 `saveapp` is slow: a 1–1.5 MB app commonly takes **60–230 seconds**. Plan for it.
