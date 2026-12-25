@@ -32,8 +32,10 @@ Every change, no matter how small, follows this loop:
 2. **Plan the delta** — write down the exact components and expected effect:
    table/column/view/action/slice names, expressions, security rule. If you
    cannot name the component, you are not ready to click.
-3. **Edit** — one logical group at a time, via the editor or `POST /api/saveapp`
-   for coordinated bulk changes. Save.
+3. **Edit** - one logical intent at a time, via the editor or
+   `POST /api/saveapp`. An intent may touch several paths (a column and the view
+   that shows it); declare them all and use `scripts/save_appdef.py` so the
+   transaction proves the set. Save.
 4. **Re-capture** — pull a fresh appdef to `appdef/after.json` using the capture
    recipe in `appsheet-appdef` §1 (`GET /api/template` → `.Template`, gzipped,
    then `tools.browser.files.list` → `files.get`). Do not look for the file in
@@ -205,8 +207,9 @@ Also test:
 - [ ] Every new view has a position, data source, and intentional column order.
 - [ ] Every new action has an `Only if` condition and the right prominence.
 - [ ] Preview passes for each affected role.
-- [ ] App is `Valid: True` locally and the server reports `Success: true` from
-      `GET /api/template` (not just the local `Runnable` flag).
+- [ ] App is `Valid: True` locally and the post-save `Template.IsRunnable` /
+      `Status` is good from `GET /api/template` (not the pre-save `Runnable`
+      flag).
 - [ ] Deployed, version recorded in `appdef/INDEX.md`.
 - [ ] Gzipped after snapshot kept; temporary before deleted.
 - [ ] `docs/app-spec.md` regenerated.

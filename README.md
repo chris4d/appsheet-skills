@@ -84,7 +84,8 @@ python $cli search  $appdef "ApprovalStatus"
 
 1. Ensure `appdef/current.json` is the current compact baseline.
 2. Write the intended delta (component names + expressions).
-3. Edit one logical group; Save (editor or `saveapp`).
+3. Edit one logical intent; declare every path it touches (or use
+   `save_appdef.py`), then Save (editor or `saveapp`).
 4. Capture the after appdef; `snapshot.ps1` diffs it against the previous
    snapshot and validates it.
 5. `appdef.py diff before after` — only the intended delta.
@@ -104,9 +105,9 @@ If step 5 or 6 fails, do not deploy. Restore the previous version in
 For coordinated changes that would take dozens of clicks, `appsheet-editor`
 documents the verified `POST /api/saveapp` path: save the **editor** copy
 (`window.currentApp().appTemplate`), gzipped, with `validate: true`; fire once
-and poll the version (a save takes 60–230 s); treat severity 0 as fatal; and
-confirm `GET /api/template` returns `Success: true`. It is a speed tool, not a
-shortcut around the diff/validate/preview loop.
+and poll the version (a save takes 60-230 s); treat severity 0 as fatal; and read
+`Template.IsRunnable` / `Status` from `GET /api/template`. It is a speed tool, not
+a shortcut around the diff/validate/preview loop.
 
 ### Data vs. definition
 

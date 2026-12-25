@@ -1070,6 +1070,101 @@ def cmd_validate(d: dict, args):
         print("\nOK - no new structural errors." if suppressed else "\nOK - no structural errors.")
 
 
+def normalize_app_errors(resp: dict) -> list[dict]:
+    """Flatten a saveapp response's AppErrors into a stable list.
+
+    The live editor returns {"Errors": [...]}; older captures return a bare
+    array. Both are accepted.
+    """
+    raw = resp.get("AppErrors")
+    if isinstance(raw, dict):
+        raw = raw.get("Errors") or []
+    if not isinstance(raw, list):
+        raw = []
+
+    out = []
+    for e in raw:
+        if not isinstance(e, dict):
+            out.append({"code": "SERVER", "severity": None, "message": str(e)})
+            continue
+        out.append({
+            "code": e.get("ErrorCode") or "SERVER",
+            "severity": e.get("Severity"),
+            "message": e.get("Description") or e.get("DetailedErrorMessage") or json.dumps(e),
+        })
+    return out
+
+
+def severity_label(sev) -> str:
+    return {0: "fatal", 1: "warning", 2: "info"}.get(sev, "-" if sev is None else str(sev))
+
+
+def cmd_apperrors(args):
+    try:
+        with open(args.response, "r", encoding="utf-8-sig") as f:
+            resp = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        raise SystemExit(f"{args.response}: {e}")
+    if not isinstance(resp, dict):
+        raise SystemExit(f"{args.response}: expected a JSON object")
+
+    errors = normalize_app_errors(resp)
+    baseline = None
+    if args.baseline:
+        try:
+            with open(args.baseline, "r", encoding="utf-8-sig") as f:
+                base_resp = json.load(f)
+        except (OSError, json.JSONDecodeError) as e:
+            raise SystemExit(f"{args.baseline}: {e}")
+        baseline = normalize_app_errors(base_resp)
+
+    def key(x):
+        return (x["code"], x["message"])
+
+    new = resolved = []
+    if baseline is not None:
+        base_keys = {key(x) for x in baseline}
+        cur_keys = {key(x) for x in errors}
+        new = [x for x in errors if key(x) not in base_keys]
+        resolved = [x for x in baseline if key(x) not in cur_keys]
+
+    if args.json:
+        out = {
+            "success": resp.get("Success"),
+            "error_description": resp.get("ErrorDescription"),
+            "errors": errors,
+        }
+        if baseline is not None:
+            out["new"] = new
+            out["resolved"] = resolved
+        print(json.dumps(out, indent=2))
+        return
+
+    print(f"Success:     {resp.get('Success')}")
+    desc = resp.get("ErrorDescription")
+    if desc:
+        print(f"Description: {desc}")
+    print(f"Entries:     {len(errors)}")
+    if errors:
+        print_table(
+            ["SEVERITY", "CODE", "MESSAGE"],
+            [[severity_label(x["severity"]), x["code"], truncate(x["message"], 90)]
+             for x in errors],
+            max_widths={2: 90},
+        )
+
+    if baseline is not None:
+        print(f"\nBaseline:    {len(baseline)} entries")
+        print(f"New:         {len(new)}")
+        for x in new:
+            print(f"  + {severity_label(x['severity'])} {x['code']}: {truncate(x['message'], 80)}")
+        print(f"Resolved:    {len(resolved)}")
+        for x in resolved:
+            print(f"  - {severity_label(x['severity'])} {x['code']}: {truncate(x['message'], 80)}")
+        if not new and not resolved:
+            print("No change vs baseline.")
+
+
 # ---------------------------------------------------------------------------
 # Diff
 # ---------------------------------------------------------------------------
@@ -1470,6 +1565,10 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("appdef")
     sp.add_argument("out")
 
+    sp = add("apperrors", "normalize AppErrors from a save response")
+    sp.add_argument("response")
+    sp.add_argument("--baseline", help="previous save response to compare against")
+
     return p
 
 
@@ -1477,6 +1576,9 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     if args.command == "diff":
         cmd_diff(load_appdef(args.before), load_appdef(args.after), args)
+        return 0
+    if args.command == "apperrors":
+        cmd_apperrors(args)
         return 0
     d = load_appdef(args.appdef)
     handlers = {

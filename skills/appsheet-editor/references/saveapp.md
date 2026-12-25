@@ -66,10 +66,10 @@ became a 758,295-character body.
 
 | Form | Body | Status |
 |---|---|---|
-| **A. Editor-exact** | `gzip(payload)` bytes joined with `,` as a string | Captured from the editor; response not observed |
-| **B. Raw gzip** | gzip bytes as `ArrayBuffer` / `Uint8Array` | Reported `Success: true` in one session; reported `400` in another |
+| **A. Default — editor-exact** | `gzip(payload)` bytes joined with `,` as a string | Captured from the editor; response not yet observed |
+| **B. Fallback — raw gzip** | gzip bytes as `ArrayBuffer` / `Uint8Array` | Reported `Success: true` in one session and `400` in another |
 
-Working form A:
+Default (editor-exact) form:
 
 ```js
 const gz = new Uint8Array(await new Response(
@@ -87,13 +87,15 @@ await fetch('/api/saveapp', {
 
 ### Decision procedure
 
-1. Replay form A first — it matches the editor byte for byte.
+1. Replay the default (editor-exact) form first — it matches the editor byte
+   for byte.
 2. On `400 Unable to deserialize app.`, change **one** variable at a time:
    transport (A ↔ B), then envelope (minimal ↔ dynamic properties).
 3. If both fail, stop guessing and capture a real save (recipe below). The
    request shape is version-sensitive and may differ by account.
-4. Only after a `Success: true` should you record which combination worked, and
-   update this file.
+4. Only after a `Success: true`, record which combination worked in the app repo
+   (`appdef/INDEX.md`) and update this file. The next agent needs the
+   account-specific answer.
 
 Do not conclude "the template is bad" from a 400. A valid, gzipped,
 correctly-shaped payload produced this error; the encoding was the difference.
@@ -127,8 +129,25 @@ correctly-shaped payload produced this error; the encoding was the difference.
 GET /api/template/{appId}
 ```
 
-Returns `{Template, CommitHash, ...}`. Compare `Version` and `LastModified` with
-the pre-save values. This is cheaper and safer than reloading the editor.
+Returns `{Template, CommitHash, ...}`. Compare `Template.Version` and
+`Template.LastModified` with the pre-save values. This is cheaper and safer than
+reloading the editor.
+
+### Verification ladder
+
+Four different questions. Do not let one answer stand in for another:
+
+| Question | Source | Proves |
+|---|---|---|
+| Did the request run? | saveapp response `Success`, `AppErrors` | the call was accepted and validated |
+| Did it commit? | `GET /api/template` → `Template.Version` | a new version exists |
+| Is it runnable? | `Template.IsRunnable`, `Template.Status` | the server compiled it |
+| Does it work? | preview as each affected role | a user can actually use it |
+
+`Success: true` on the save answers only the first. A `Success` field on the
+template fetch, if present, is also a request result — the runnability signal is
+`IsRunnable` / `Status`. The **pre-save** appdef's `Runnable` flag is not
+evidence for any of the four.
 
 The editor reloads itself when `window.BUILD_HASH !== response.BuildHash`. If you
 are scripting inside the editor page, expect a reload after a successful save.
@@ -271,9 +290,11 @@ an undeclared path rather than a silent surprise.
   (for example 1.000226 and 1.000227) and then a `409`.
 - `409` means the server already created the target version:
   `"You are trying to save version X, but someone has already created version X."`
-  Re-read the live version, rebase the edited template onto it (or set its
-  `Version` to the current value so the server targets the next one), then save
-  again. Do not blindly resend.
+  That version may be **yours** — a timed-out or in-flight attempt can have
+  landed. Compare the live `Version` to your base before doing anything:
+  - advanced to the target → the save happened; verify it instead of saving again;
+  - unchanged → re-export the head, re-apply the patch, and save once.
+  Do not blindly resend.
 - Run the save from a **neutral same-origin tab** (for example
   `https://www.appsheet.com/Home/Apps`), not from the editor SPA. The editor
   reloads when `BuildHash` changes, and that reload aborts an in-flight
@@ -436,11 +457,15 @@ recover `userSettings` and `tzOffset` without decompiling the bundle.
    rule. If `Success` is false, stop. You can fold the response into the
    structural report:
    `python appdef.py validate appdef/after.json --server-errors save-response.json`.
-7. **Verify** with `GET /api/template` — compare `Version` and `LastModified`,
-   and confirm `Success: true`. If it returns `Success: false` with
-   `version X is not runnable`, the save compiled to a broken version: read
-   `AppErrors`, fix the cause, and save a corrected version immediately. The
-   local appdef's `Runnable` flag does not prove the server compiled it.
+   To see only what changed since a known-good save:
+   `python appdef.py apperrors save-response.json --baseline known-good.json`
+   (matches on code + message, so a drifting count is not a false alarm).
+7. **Verify** with `GET /api/template` — compare `Template.Version` and
+   `Template.LastModified`, and read `Template.IsRunnable` / `Template.Status`.
+   A `Success` field in the response is the request result, not the runnability
+   signal. If the saved version is not runnable, read `AppErrors`, fix the
+   cause, and save a corrected version immediately. The **pre-save** appdef's
+   `Runnable` flag proves nothing; the post-save `Template` is the server's view.
 8. **Diff** — `appdef.py diff appdef/current.json appdef/after.json`. Only the
    intended delta.
 9. **Preview** as each affected role, then deploy.
@@ -453,9 +478,9 @@ recover `userSettings` and `tzOffset` without decompiling the bundle.
 |---|---|---|
 | `400 Unable to deserialize app.` | Wrong **transport** (raw gzip vs comma-joined bytes), missing envelope properties, or the wrong template shape | Replay the editor-exact form A; add `location`/`locale`/`tzOffset`/`userSettings`; save `window.currentApp().appTemplate` |
 | `400 ArgumentException` | `appJson` sent as an object | `JSON.stringify(template)` |
-| `409` "someone has already created version X" | A duplicate or earlier save already produced that version | Re-read the live version; rebase or bump `Version`; save once |
+| `409` "someone has already created version X" | A duplicate or earlier save already produced that version — possibly your own | Check the live `Version` first: if it advanced to the target, verify instead of resaving. Otherwise re-export, re-apply, save once |
 | Save hangs / client times out | Normal: the server can take 60–230 s | Do not retry; poll `GET /api/template` for the version |
-| `Success: true` but `GET /api/template` says "version X is not runnable" | A dangling expression (often a deleted column still named in `Valid_If`) | Read `AppErrors`; fix the reference; save again |
+| Save returns `Success: true` but `Template.IsRunnable` is false | A dangling expression (often a deleted column still named in `Valid_If`) | Read `AppErrors`; fix the reference; save again |
 | `Success: false` with `AppErrors` | Server validation failed | Read `AppErrors`; fix; re-save |
 | Save succeeds but version unchanged | Wrong app id or a no-op template | Check `appId` and the diff |
 | Editor reloads immediately | `BUILD_HASH` changed | Expected; run saves from a neutral tab |

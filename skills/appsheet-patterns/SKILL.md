@@ -199,7 +199,8 @@ test.
 4. Check the table's `UpdateModeExpression` and `DataFilter` before blaming the
    view.
 5. Check `appdef.py summary` for `Runnable: False` after security changes, then
-   confirm the saved version with `GET /api/template` (`Success: true`).
+   confirm the saved version with `GET /api/template`
+   (`Template.IsRunnable` / `Status`).
 6. Only then open the editor. Use `Preview app as` with the failing user.
 7. After the fix, diff the appdef and add a regression note to the app repo.
 

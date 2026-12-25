@@ -138,8 +138,9 @@ Then:
   column is dropped or the structure is regenerated.
 - **Google Sheets (`google`)**: remove the header cell, then regenerate the
   structure and diff.
-- Re-read the saved app and confirm `Success: true` from
-  `GET /api/template/{appId}`; the local appdef's `Runnable` flag is not proof.
+- Re-read the saved app and read `Template.IsRunnable` / `Status` from
+  `GET /api/template/{appId}`; the **pre-save** appdef's `Runnable` flag is not
+  proof.
 
 ## Active / soft delete
 

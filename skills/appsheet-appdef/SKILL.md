@@ -191,6 +191,8 @@ python <skill-dir>\scripts\appdef.py summary appdef/current.json
 | Find a name or expression | `search <appdef> "ApprovalStatus"` |
 | Structural checks before deploy | `validate <appdef>` |
 | Fold in server `AppErrors` from a save response | `validate <appdef> --server-errors save-response.json` |
+| Normalize `AppErrors` from a save response | `apperrors save-response.json` |
+| Show only new/resolved server errors | `apperrors save-response.json --baseline known-good.json` |
 | Report only new errors vs a known-good app | `validate <appdef> --baseline appdef/current.json` |
 | What changed after an edit? | `diff <before> <after>` |
 | Compact spec for the repo / context | `export-md <appdef> docs/app-spec.md` |
@@ -311,9 +313,10 @@ the `ERROR_`/`INFO_` prefix — `ERROR_TABLE_SCHEMA_DOES_NOT_MATCH_PROVIDER` is 
 severity-1 warning, while a severity-0 `ERROR_INVALID_CONSTRAINT` blocks
 runnability.
 
-After a save, confirm runnability from `GET /api/template/{appId}`:
-`Success: true`. The `Runnable` flag in a local appdef does not prove the server
-compiled the saved version - fetch the server copy and check it.
+After a save, fetch `GET /api/template/{appId}` and read `Template.IsRunnable`
+and `Template.Status`. The `Runnable` flag in the **pre-save** appdef proves
+nothing - the post-save `Template` is the server's view. A `Success` field on the
+response, if present, is the request result, not the runnability signal.
 
 ### Validate the API template, not the editor copy
 

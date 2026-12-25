@@ -130,8 +130,8 @@ row it needs. The app becomes non-runnable. Protect `Users` with an Admin-only
 update rule instead, and share the app only with trusted users.
 
 If you inherit an app with this filter, remove it, save, and confirm
-`GET /api/template` returns `Success: true` (the local `Runnable` flag is not
-proof).
+`Template.IsRunnable` from `GET /api/template` (the **pre-save** `Runnable` flag
+is not proof).
 
 ## Column-level editability
 
@@ -209,7 +209,7 @@ For each role, use `Preview app as` with a real email:
 5. Which actions are visible and do they succeed?
 6. Do actions write columns the user cannot edit manually?
 7. Does the app still load after the security change? (`GET /api/template` →
-   `Success: true`)
+   `Template.IsRunnable`)
 
 Test at least one non-Admin. Admin often bypasses mistakes because the role
 expression short-circuits.
