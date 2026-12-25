@@ -1,9 +1,9 @@
 # DOM recipes for the AppSheet editor
 
 All snippets are plain IIFEs that return a small JSON-serializable value. They
-work in the in-app `browser.evaluate` (script string) and in Playwright MCP
-`browser_evaluate` (function body). Prefer returning a short status string or a
-few fields — never `document.body.innerHTML`.
+work in `tools.browser.evaluate` (script string) and in Playwright MCP
+`playwright.browser_evaluate` (function body). Prefer returning a short status
+string or a few fields — never `document.body.innerHTML`.
 
 ## 1. Find visible elements by text
 
@@ -408,27 +408,46 @@ Column-grid rows expose an edit button with `title="edit"`:
 })()
 ```
 
-## 18. Get a large appdef out of the page
+## 18. Get the editor copy out of the page
 
 `page.evaluate` cannot return a 4 MB object — the result is serialized into the
 tool response and will blow the context budget or fail. Write it to a file and
 pull the file off the tab instead.
 
+This is the **editor copy** (`window.currentApp().appTemplate`, ~4.4 MB), which
+you need for writes. For a versioning **capture**, use the API template instead:
+`appsheet-appdef` §1 has the primary recipe (`GET /api/template` → `.Template`,
+~2.3 MB). Do not capture the annotated copy unless you specifically need it.
+
 ```js
-// In the editor tab. `tpl` is window.currentApp().appTemplate.
-const s = JSON.stringify(tpl);
+// In the editor tab.
+const s = JSON.stringify(window.currentApp().appTemplate);
 const buf = await new Response(new Blob([s]).stream()
   .pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
 const a = document.createElement('a');
 a.href = URL.createObjectURL(new Blob([buf], { type: 'application/gzip' }));
-a.download = 'appdef.json.gz';
+a.download = 'appdef-editor-<date>-v<version>.json.gz';
 document.body.appendChild(a); a.click(); a.remove();
 ```
 
-Then list the tab's downloads, fetch the file, and decompress on your side
-(`files.list({ tabID })` → `files.get({ tabID, fileID })` in harnesses that
-expose a files API; otherwise read the download directory). A 4.4 MB appdef
-gzipped is ~120 KB, which is safe to move and store.
+Then pull it off the tab:
+
+```js
+await tools.browser.wait({ tabID, delayMs: 2500 });
+const f = (await tools.browser.files.list({ tabID })).files
+            .find(x => x.name === 'appdef-editor-<date>-v<version>.json.gz'
+                    && x.state === 'completed');
+const path = (await tools.browser.files.get({ tabID, fileID: f.id })).files[0].path;
+```
+
+- The file **never** appears in the OS Downloads folder. `tools.browser.files.get`
+  is the only way out; it returns a **server-local** path (5 MiB cap).
+- Wait for `state === 'completed'`. `pending` means wait again; `failed` means
+  the blob or download was rejected.
+- `data:` URLs are blocked above ~2 MB, so always use `URL.createObjectURL(blob)`
+  and gzip first. A 4.4 MB editor copy gzips to ~120 KB, well under the cap.
+- If a small test download seems to fail, call `files.list` before concluding
+  downloads are disabled — absence from Downloads is expected.
 
 ### Hand the editor copy to a neutral tab
 

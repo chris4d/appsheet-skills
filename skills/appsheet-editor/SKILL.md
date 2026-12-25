@@ -17,9 +17,9 @@ Automate by role/name and scoped DOM queries, not by coordinates or CSS classes.
 2. **Screenshots are for visual verification only.** The provider caps context at
    30 images. Budget **0–2 screenshots per task**, taken *after* the change to
    verify color/icon/layout. Never use a screenshot to locate an element.
-3. **Prefer `browser_evaluate` + `browser_find` over full snapshots.** A scoped
-   query returns a few hundred bytes; a full accessibility snapshot can return
-   tens of thousands of tokens.
+3. **Prefer `tools.browser.evaluate` + `tools.browser.find` over full
+   snapshots.** A scoped query returns a few hundred bytes; a full accessibility
+   snapshot can return tens of thousands of tokens.
 4. **One logical change, then Save, then appdef-diff.** Do not batch a dozen
    edits and hope.
 5. **Verify every write.** After setting a field, read it back. A click that
@@ -251,7 +251,7 @@ Other Security tree items: `Require sign-in`, `Domain Authentication`, `Options`
   still called `Integrations` — locate it by name rather than guessing a path.
 
 The improved editor's left nav uses `treeitem` roles and `heading [level=3]`
-labels. Use `browser_find` for the table name and then scope the snapshot to the
+labels. Use `tools.browser.find` for the table name and then scope the snapshot to the
 adjacent detail pane.
 
 Stable anchors (verified):
@@ -297,38 +297,42 @@ See `references/dom-recipes.md` for copy-paste JavaScript. The core loop:
 })()
 ```
 
-Use the browser's accessibility snapshot with a **target** and **depth** when you
-need structure, not the whole page:
+Use a shallow snapshot, or scope it to a `ref`, when you need structure rather
+than the whole page:
 
 ```
-browser_snapshot(target: '[role="dialog"]', depth: 4)
+tools.browser.snapshot({ tabID, depth: 4, interactive: true })
 ```
 
 ### Tooling equivalents
 
 Tool names vary by harness. The capability matters, not the name:
 
-| Capability | Playwright MCP | Generic |
-|---|---|---|
-| Evaluate JS in the page | `browser_evaluate` | `page.evaluate(...)` |
-| Find by text | `browser_find` | `page.getByText(...)` |
-| Scoped snapshot | `browser_snapshot({target, depth})` | `page.accessibility.snapshot({root})` |
-| Network log | `browser_network_requests` | CDP `Network.responseReceived` |
-| Read a response body | `browser_network_request` | `response.text()` |
-| Attach to an existing Chrome | — | `chromium.connectOverCDP("http://[::1]:9222")` |
-| Read the app template | — | `page.evaluate(() => fetch("/api/template/<id>", {credentials:"include"}).then(r => r.json()))` |
-| Enumerate loaded bundles | — | `performance.getEntriesByType("resource")` |
+| Capability | In-app browser | Playwright MCP | Generic |
+|---|---|---|---|
+| Evaluate JS in the page | `tools.browser.evaluate` | `playwright.browser_evaluate` | `page.evaluate(...)` |
+| Find by text | `tools.browser.find` | `playwright.browser_find` | `page.getByText(...)` |
+| Scoped snapshot | `tools.browser.snapshot` | `playwright.browser_snapshot({target, depth})` | `page.accessibility.snapshot({root})` |
+| Network log (inspect) | `tools.browser.network.list` | `playwright.browser_network_requests` | CDP `Network.responseReceived` |
+| Read a response body | `tools.browser.network.get` (≤20k chars) | `playwright.browser_network_request({index, part})` | `response.text()` |
+| Move a downloaded file out | `tools.browser.files.list` → `files.get` | — | read the download directory |
+| Attach to an existing Chrome | — | — | `chromium.connectOverCDP("http://[::1]:9222")` |
+| Read the app template | `tools.browser.evaluate` | same | `page.evaluate(() => fetch("/api/template/<id>", {credentials:"include"}).then(r => r.json()))` |
+| Enumerate loaded bundles | — | — | `performance.getEntriesByType("resource")` |
 
-If your harness has no network tool, attach over CDP or fetch the template from
-the authenticated page. Do not fall back to screenshots.
+The in-app browser's network tool is **inspection-only** (`maxBodyChars` ≤
+20,000). It cannot move a 2.3 MB appdef; use the download + files route in
+`appsheet-appdef` §1. If your harness has no network tool at all, attach over CDP
+or fetch the template from the authenticated page. Do not fall back to
+screenshots.
 
 ## 6. Context budget
 
 | Method | Typical cost | Use for |
 |---|---|---|
-| `browser_evaluate` returning 5–20 elements | < 300 tokens | Locating, reading state, clicking |
-| `browser_find` by text | 200–800 tokens | “Where is this control?” |
-| `browser_snapshot` with `target` + `depth: 3–4` | 1–5k tokens | Understanding a dialog/panel |
+| `tools.browser.evaluate` returning 5–20 elements | < 300 tokens | Locating, reading state, clicking |
+| `tools.browser.find` by text | 200–800 tokens | "Where is this control?" |
+| `tools.browser.snapshot` with `depth: 3–4` | 1–5k tokens | Understanding a dialog/panel |
 | Full-page accessibility snapshot | 20–200k tokens | **Avoid** |
 | Screenshot | ~1–2k tokens, plus one of 30 images | Visual verification only |
 

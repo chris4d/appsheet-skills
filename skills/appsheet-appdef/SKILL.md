@@ -81,30 +81,87 @@ Preferred, in order:
 3. **AppSheet Toolbox extension** — command palette → “save app template” /
    “download app template as JSON”. This format includes `_index`, `_path`,
    `_isSystemGenerated`, and `_isMinor` annotations.
-4. **Network capture** — with the editor open, capture the response body of the
-   app-definition request (contains `AppData` and `Presentation`).
+4. **In-app browser download** — the reliable route when the editor is open in a
+   `tools.browser.*` harness. See the capture recipe below.
 
-### Network-capture recipe
+### Capture recipe (in-app browser)
 
-Tool names vary by harness; use the equivalents available to you.
+One page script, then a few tool calls. This works even when the file never
+appears in any folder you can browse.
 
-1. List requests since the session started, filtered to the definition:
-   - Playwright MCP: `browser_network_requests({ static: false, filter: "appdef|apptemplate|definition", all: true })`
-   - Generic CDP: attach with `chromium.connectOverCDP("http://[::1]:9222")`,
-     then read `page.on("response")` or `performance.getEntriesByType("resource")`.
-2. Find the request whose response is the app object (it contains `AppData` and
-   `Presentation`). Note its 1-based index.
-3. Read the body:
-   - Playwright MCP: `browser_network_request({ index: N, part: "response-body", filename: "appdef/raw.json" })`
-   - Generic: `page.evaluate(() => fetch("/api/template/<id>", {credentials:"include"}).then(r => r.json()))`
-4. If the body is wrapped (for example `{"result": {...}}`), unwrap it, then run
-   `appdef.py summary` to confirm it parses.
+**Three facts that save an hour**
+
+- **The file never lands in `%USERPROFILE%\Downloads`**, OneDrive, Desktop, or
+  TEMP. Downloads from the in-app browser register in the tab's **file
+  registry**. `tools.browser.files.get` is the only way out; it returns a
+  **server-local** path (5 MiB cap).
+- **`tools.browser.network.get` cannot do this.** It is inspection-only:
+  `maxBodyChars` caps at 20,000, and the appdef is 2.3 MB.
+- **`data:` URLs are blocked above ~2 MB.** Always `URL.createObjectURL(blob)`,
+  and gzip first: 2.3 MB JSON becomes ~110 KB.
+
+**Use the API template, not the editor copy.** `GET /api/template/{appId}` →
+`.Template` is 2.3 MB and is what you want to version. The editor copy
+(`window.currentApp().appTemplate`) is 4.4 MB with annotations; it is for writes
+and diffs, and validating it inflates counts (see §5).
+
+**Step 1 — get a tab.** Use a neutral, same-origin tab, not the editor: the
+editor reloads when `BuildHash` changes. `tools.browser.tabs.list()` returns the
+`tabID`.
+
+**Step 2 — run this in the page** (`tools.browser.evaluate`):
+
+```js
+async () => {
+  const appId = '<appId>';
+  const name = 'appdef-<date>-v<version>.json.gz';
+  const j = await (await fetch(`/api/template/${appId}`, { credentials: 'include' })).json();
+  const s = JSON.stringify(j.Template);
+  const gz = new Uint8Array(await new Response(new Blob([s]).stream()
+               .pipeThrough(new CompressionStream('gzip'))).arrayBuffer());
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([gz], { type: 'application/gzip' }));
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  return { name, jsonBytes: s.length, gzipBytes: gz.length };
+}
+```
+
+**Step 3 — pull the file off the tab** (harness calls, not page code):
+
+```js
+await tools.browser.wait({ tabID, delayMs: 2500 });
+const f = (await tools.browser.files.list({ tabID })).files
+            .find(x => x.name === 'appdef-<date>-v<version>.json.gz' && x.state === 'completed');
+const path = (await tools.browser.files.get({ tabID, fileID: f.id })).files[0].path;
+return path;   // server-local; copy or read it from here
+```
+
+Wait for `state === 'completed'`. `pending` means wait again; `failed` means the
+blob or download was rejected. Then decompress:
+
+```powershell
+python -c "import gzip,sys; open(sys.argv[2],'wb').write(gzip.open(sys.argv[1],'rb').read())" appdef-<date>-v<version>.json.gz appdef\current.json
+python appdef.py summary appdef\current.json
+```
+
+**Diagnostic guard.** If a 1 KB blob test seems to fail, call
+`tools.browser.files.list` *before* concluding that downloads are disabled.
+Absence from the OS Downloads folder proves nothing — that is the expected
+behaviour, not a blocked download.
+
+**Other harnesses (fallback).** A Playwright MCP server (`playwright.*`) or raw
+CDP can also read a response body, but neither is guaranteed to be loaded.
+`tools.playwright.browser_network_request` takes `index` + `part` and can write a
+file when that server is present; raw CDP uses `response.text()`. Prefer the
+files route above — it is the one that works in the in-app browser.
 
 The editor's **Settings → App documentation** link produces human-readable HTML,
 not the JSON appdef. Do not confuse the two.
 
 If you cannot obtain a fresh appdef, say so and fall back to editor inspection —
-do not pretend a stale file is current.
+do not pretend a stale file is current. For the editor-copy variant (4.4 MB, for
+writes), see `appsheet-editor/references/dom-recipes.md` §18.
 
 ## 2. Use the CLI
 

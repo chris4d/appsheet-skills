@@ -34,7 +34,10 @@ Every change, no matter how small, follows this loop:
    cannot name the component, you are not ready to click.
 3. **Edit** — one logical group at a time, via the editor or `POST /api/saveapp`
    for coordinated bulk changes. Save.
-4. **Re-capture** — download the appdef as `appdef/after.json`.
+4. **Re-capture** — pull a fresh appdef to `appdef/after.json` using the capture
+   recipe in `appsheet-appdef` §1 (`GET /api/template` → `.Template`, gzipped,
+   then `tools.browser.files.list` → `files.get`). Do not look for the file in
+   the OS Downloads folder.
 5. **Prove the delta** — `snapshot.ps1` diffs the new capture against the
    previous snapshot; or run `python $CLI diff <previous>.json appdef/after.json`.
    Only the intended changes should appear. If not, fix before continuing.
