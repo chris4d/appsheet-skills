@@ -368,62 +368,33 @@ allows.
 
 ## 9. Bulk and scripted saves
 
-Prefer the editor for interactive work. For coordinated bulk changes, the
-supported automation path is:
+Prefer the editor for interactive work. For coordinated bulk changes the
+supported path is `POST https://www.appsheet.com/api/saveapp`. Two things are
+easy to get wrong:
 
-```
-POST https://www.appsheet.com/api/saveapp
-```
-
-The body is the editor-exact envelope — `appId`, `appJson`, `validate`, plus
-`location`, `locale`, `tzOffset`, and `userSettings` — with the gzip bytes sent
-as comma-joined decimals. `references/saveapp.md` has the canonical form; do not
-invent a smaller envelope from memory.
-`template` must be the **editor copy**
-(`window.currentApp().appTemplate`), not the `GET /api/template` payload - the
-latter can fail with `400 Unable to deserialize app.` even when gzipped. Read
-with `/api/template`; write with the editor copy.
-
-The transport is the fragile part. The editor serializes gzip bytes as a
-comma-separated string of decimal values (`"31,139,8,..."`), not a raw
-`ArrayBuffer`, and adds `location`, `locale`, `tzOffset`, and `userSettings` to
-the envelope. One session reports raw gzip working and another reports it
-failing; `references/saveapp.md` documents both forms and a decision procedure.
-
-It returns `Success`, `AppErrors`, `CommitHash`, `BuildHash`, and the new app in
-`App`. `AppErrors` may be `{ Errors: [...] }`, not a bare array. Do not claim a
-save works until you have seen `Success: true` and the version advanced.
+- **Write source:** `window.currentApp().appTemplate` (the editor copy), not the
+  `GET /api/template` payload. Read with `/api/template`; write with the editor
+  copy.
+- **Envelope and transport:** the editor-exact envelope (`appId`, `appJson` as a
+  string, `validate`, `location`, `locale`, `tzOffset`, `userSettings`) with the
+  gzip bytes sent as comma-joined decimals. Do not invent a smaller envelope from
+  memory; `references/saveapp.md` has the canonical form and the fallback.
 
 Operational rules:
 
-- A save takes **60–230 s**. Fire it once and poll `GET /api/template` for the
-  version. A client timeout is not a failure; do not retry until you have
-  checked whether the version advanced.
-- A duplicate save produces a `409 "someone has already created version X"`.
-  Re-read the live version, rebase (or bump `Version`), then save once.
-- Run the save from a neutral same-origin tab, not the editor SPA: the editor
-  reloads on `BuildHash` change and aborts the in-flight request.
+- A save takes **60–230 s**. Fire once and poll `GET /api/template`; a client
+  timeout is not a failure.
+- On `409`, check the live `Version` first. It may be your own save that landed.
+  If it did not advance, re-export, re-apply, save once.
+- Run from a neutral same-origin tab: the editor reloads on `BuildHash` change
+  and aborts the in-flight request.
+- `saveapp` does not populate the editor's undo stack. Rollback is the previous
+  version in `Manage → Versions`.
 
-Do not confuse this with editing a JSON file on disk — that does nothing until it
-is sent through `saveapp` (or applied in the editor). The full contract, gzip
-requirement, failure modes, verification via `GET /api/template/{appId}`, and a
-safe workflow are in `references/saveapp.md`.
-
-Guardrails:
-
-- Capture `before`, apply only the planned delta, save, verify the version,
-  `diff`, preview, then deploy.
-- Use `validate: true` and inspect `AppErrors`. `Severity 0` is fatal
-  (non-runnable); `1` is a warning; `2` (including `INFO_*`) is informational.
-  The `ERROR_`/`INFO_` prefix is a hint, not the rule. `Success: true` is not
-  “no warnings”.
-- After saving, read `Template.IsRunnable` and `Template.Status` from
-  `GET /api/template`. A **pre-save** appdef's `Runnable` flag does not prove the
-  server compiled the saved version; the post-save `Template` is the server's
-  view.
-- `saveapp` creates a version but does not populate the editor's undo stack.
-  Rollback is the previous version in `Manage → Versions`, not Ctrl+Z.
-- Do not bypass the diff/role-test loop just because a script can write fast.
+Verify with `Template.IsRunnable` / `Template.Status` from `GET /api/template`,
+and `AppErrors` by severity (0 fatal, 1 warning, 2 info). `Success: true` is
+neither "runnable" nor "no warnings". Full contract, failure modes, and the safe
+workflow are in `references/saveapp.md`.
 
 ## 10. Do not
 
